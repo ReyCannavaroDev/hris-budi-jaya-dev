@@ -214,38 +214,6 @@ async function loadLog(id) {
   dataLog.items = result
 }
 
-function parseDateYMD(dateStr) {
-  if (!dateStr) return null;
-  const clean = String(dateStr).trim().split(' ')[0];
-  if (clean.includes('/')) {
-    const parts = clean.split('/');
-    if (parts.length === 3 && parts[2].length === 4) {
-      return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
-    }
-  }
-  if (clean.includes('-')) {
-    const parts = clean.split('-');
-    if (parts.length === 3) {
-      if (parts[0].length === 4) {
-        return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
-      }
-      if (parts[2].length === 4) {
-        return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
-      }
-    }
-  }
-  return null;
-}
-
-function canCancelDate(dateFrom) {
-  const targetYMD = parseDateYMD(dateFrom);
-  if (!targetYMD) return false;
-  const now = new Date();
-  const todayYMD = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  // Maksimal H-1 sebelum tanggal awal cuti
-  return todayYMD < targetYMD;
-}
-
 function formatDate(date) {
   if (!date) return date;
   const formattedDate = date.split('/')
@@ -406,6 +374,38 @@ function onProcess(typePar) {
 
 //  @else----------------------- LANDING
 // LANDING LAMA 
+function parseDateYMD(dateStr) {
+  if (!dateStr) return null;
+  const clean = String(dateStr).trim().split(' ')[0];
+  if (clean.includes('/')) {
+    const parts = clean.split('/');
+    if (parts.length === 3 && parts[2].length === 4) {
+      return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+    }
+  }
+  if (clean.includes('-')) {
+    const parts = clean.split('-');
+    if (parts.length === 3) {
+      if (parts[0].length === 4) {
+        return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
+      }
+      if (parts[2].length === 4) {
+        return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+      }
+    }
+  }
+  return null;
+}
+
+function canCancelDate(dateFrom) {
+  const targetYMD = parseDateYMD(dateFrom);
+  if (!targetYMD) return false;
+  const now = new Date();
+  const todayYMD = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  // Maksimal H-1 sebelum tanggal awal cuti
+  return todayYMD < targetYMD;
+}
+
 const landing = reactive({
   actions: [
     {
