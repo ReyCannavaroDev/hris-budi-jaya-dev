@@ -121,6 +121,8 @@ class t_cuti extends \App\Models\BasicModels\t_cuti
                 "interval" => @$interval,
                 "interval_min" => @$interval_min
             ]);
+        } else {
+            $newArrayData["status"] = "DRAFT";
         }
 
         return [
@@ -132,6 +134,12 @@ class t_cuti extends \App\Models\BasicModels\t_cuti
 
     public function updateBefore( $model, $arrayData, $metaData, $id=null )
     {
+        $existing = $id ? t_cuti::find($id) : null;
+        if ($existing && in_array(strtoupper((string) $existing->status), ['APPROVED', 'CANCELLED'])) {
+            return [
+                "errors" => ["Data cuti dengan status {$existing->status} tidak dapat diubah"]
+            ];
+        }
 
         $interval = null;
         $interval_min = null;
@@ -340,5 +348,120 @@ class t_cuti extends \App\Models\BasicModels\t_cuti
         ];
         $data = $this->helper->approvalLog($conf);
         return response($data);
+    }
+
+    public function custom_cancel($req)
+    {
+        if (strtolower((string) app()->request->header("Source")) === "mobile") {
+            return $this->helper->customResponse(
+                "Pembatalan cuti hanya dapat dilakukan melalui web oleh HR/Admin",
+                403
+            );
+        }
+
+        $user = auth()->user();
+        $userId = $user->id ?? 0;
+
+        $isSuperadmin = \DB::table("m_role_access as mra")
+            ->join("m_role as mr", "mr.id", "=", "mra.m_role_id")
+            ->where("mra.user_id", $userId)
+            ->where("mr.is_superadmin", true)
+            ->exists();
+
+        if (!$isSuperadmin) {
+            return $this->helper->customResponse(
+                "Anda tidak memiliki akses untuk membatalkan cuti",
+                403
+            );
+        }
+
+        $id = $req->id ?? null;
+        if (!$id) {
+            return $this->helper->customResponse("ID cuti wajib diisi", 422);
+        }
+
+        $cuti = $this->find($id);
+        if (!$cuti) {
+            return $this->helper->customResponse("Data cuti tidak ditemukan", 404);
+        }
+
+        if (strtoupper((string) $cuti->status) !== "APPROVED") {
+            return $this->helper->customResponse(
+                "Hanya cuti dengan status APPROVED yang dapat dibatalkan",
+                422
+            );
+        }
+
+        $note = trim((string) ($req->note ?? ""));
+        if ($note === "") {
+            return $this->helper->customResponse("Alasan pembatalan wajib diisi", 422);
+        }
+        if (mb_strlen($note) > 190) {
+            return $this->helper->customResponse(
+                "Alasan pembatalan maksimal 190 karakter",
+                422
+            );
+        }
+
+        // Batas maksimal pembatalan adalah H-1 sebelum tanggal awal cuti
+        $today = Carbon::today();
+        $dateFrom = Carbon::parse($cuti->date_from)->startOfDay();
+        if ($today->gte($dateFrom)) {
+            return $this->helper->customResponse(
+                "Pembatalan cuti maksimal H-1 sebelum tanggal awal cuti (" . $dateFrom->format("d/m/Y") . ")",
+                422
+            );
+        }
+
+        $isFinalGaji = \DB::table("t_final_gaji_det_rincian as r")
+            ->join("t_final_gaji_det as d", "d.id", "=", "r.t_final_gaji_det_id")
+            ->where("r.t_cuti_id", $cuti->id)
+            ->exists();
+
+        if ($isFinalGaji) {
+            return $this->helper->customResponse(
+                "Cuti tidak dapat dibatalkan karena sudah masuk ke finalisasi gaji",
+                422
+            );
+        }
+
+        \DB::beginTransaction();
+        try {
+            $cuti->update([
+                "status" => "CANCELLED",
+                "last_editor_id" => $userId,
+            ]);
+
+            $lastApproval = generate_approval::where("trx_table", $this->getTable())
+                ->where("trx_id", $cuti->id)
+                ->orderBy("id", "desc")
+                ->first();
+
+            generate_approval_log::create([
+                "m_comp_id" => $cuti->m_comp_id ?? ($user->m_comp_id ?? 1),
+                "m_dir_id" => $cuti->m_dir_id ?? ($user->m_dir_id ?? null),
+                "nomor" => $lastApproval->nomor ?? $cuti->nomor,
+                "generate_approval_id" => $lastApproval->id ?? null,
+                "generate_approval_det_id" => null,
+                "trx_table" => $this->getTable(),
+                "trx_id" => $cuti->id,
+                "trx_name" => "Pengajuan Cuti",
+                "trx_nomor" => $cuti->nomor,
+                "trx_date" => Date("Y-m-d"),
+                "trx_creator_id" => $cuti->creator_id,
+                "action_type" => "CANCELLED",
+                "action_user_id" => $userId,
+                "action_at" => Carbon::now(),
+                "action_note" => $note,
+                "creator_id" => $userId,
+                "last_editor_id" => $userId,
+            ]);
+
+            \DB::commit();
+            return $this->helper->customResponse("Cuti berhasil dibatalkan");
+        } catch (\Exception $e) {
+            \DB::rollback();
+            return $this->helper->responseCatch($e);
+        }
     }
 }

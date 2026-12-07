@@ -124,6 +124,11 @@ onBeforeMount(async () => {
         if (!res.ok) throw new Error("Failed when trying to read data")
         const resultJson = await res.json()
         initialValues = resultJson.data
+        if (actionText.value === 'Copy') {
+          initialValues.nomor = null
+          initialValues.status = 'DRAFT'
+          delete initialValues.id
+        }
         // logic Approved data
         isApproved.value = resultJson?.data?.cuti_status == 'APPROVED' ? true : false
         console.log(resultJson?.data)
@@ -205,6 +210,7 @@ async function loadLog(id) {
 }
 
 function formatDate(date) {
+  if (!date) return date;
   const formattedDate = date.split('/')
   if(formattedDate.length > 1){
     const year = formattedDate[2]
@@ -236,8 +242,8 @@ function onSave() {
     }
     const isCreating = ['Create', 'Copy', 'Tambah'].includes(actionText.value);
 
-    if (values.status === 'REVISED') {
-      values.status = 'DRAFT'; // Change status to DRAFT if it was REVISED
+    if (isCreating || values.status === 'REVISED') {
+      values.status = 'DRAFT'; // Change status to DRAFT if it was REVISED or Copy
     }
 
     const dataURL = `${store.server.url_backend}/operation${endpointApi}${isCreating ? '' : ('/' + route.params.id)}`;
@@ -425,7 +431,7 @@ const landing = reactive({
     {
       icon: 'copy',
       title: "Copy",
-            show: (row) => row.status?.toUpperCase() === 'DRAFT',
+            show: (row) => ['DRAFT', 'CANCELLED'].includes(row.status?.toUpperCase()),
       class: 'bg-gray-600 text-light-100',
       click(row) {
         router.push(`${route.path}/${row.id}?action=Copy&`+tsId)
@@ -595,7 +601,7 @@ const landing = reactive({
         color = 'blue'
       else if(value == 'REVISED')
         color = 'yellow'
-      else if(value == 'REJECTED')
+      else if(value == 'REJECTED' || value == 'CANCELLED')
         color = 'red'
     return `<span class="text-${color}-500 rounded-md text-xs font-medium px-4 py-1 inline-block capitalize">${value}</span>`
   }}

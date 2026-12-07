@@ -123,6 +123,11 @@ onBeforeMount(async () => {
         if (!res.ok) throw new Error("Failed when trying to read data")
         const resultJson = await res.json()
         initialValues = resultJson.data
+        if (actionText.value === 'Copy') {
+          initialValues.nomor = null
+          initialValues.status = 'DRAFT'
+          delete initialValues.id
+        }
         // logic Approved data
         isApproved.value = resultJson?.data?.cuti_status == 'APPROVED' ? true : false
         console.log(resultJson?.data)
@@ -203,7 +208,40 @@ async function loadLog(id) {
   dataLog.items = result
 }
 
+function parseDateYMD(dateStr) {
+  if (!dateStr) return null;
+  const clean = String(dateStr).trim().split(' ')[0];
+  if (clean.includes('/')) {
+    const parts = clean.split('/');
+    if (parts.length === 3 && parts[2].length === 4) {
+      return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+    }
+  }
+  if (clean.includes('-')) {
+    const parts = clean.split('-');
+    if (parts.length === 3) {
+      if (parts[0].length === 4) {
+        return `${parts[0]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}`;
+      }
+      if (parts[2].length === 4) {
+        return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+      }
+    }
+  }
+  return null;
+}
+
+function canCancelDate(dateFrom) {
+  const targetYMD = parseDateYMD(dateFrom);
+  if (!targetYMD) return false;
+  const now = new Date();
+  const todayYMD = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  // Maksimal H-1 sebelum tanggal awal cuti
+  return todayYMD < targetYMD;
+}
+
 function formatDate(date) {
+  if (!date) return date;
   const formattedDate = date.split('/')
   if(formattedDate.length > 1){
     const year = formattedDate[2]
@@ -235,8 +273,8 @@ function onSave() {
     }
     const isCreating = ['Create', 'Copy', 'Tambah'].includes(actionText.value);
 
-    if (values.status === 'REVISED') {
-      values.status = 'DRAFT'; // Change status to DRAFT if it was REVISED
+    if (isCreating || values.status === 'REVISED') {
+      values.status = 'DRAFT'; // Pastikan status baru / Copy / revisi selalu DRAFT
     }
 
     const dataURL = `${store.server.url_backend}/operation${endpointApi}${isCreating ? '' : ('/' + route.params.id)}`;
@@ -424,10 +462,73 @@ const landing = reactive({
     {
       icon: 'copy',
       title: "Copy",
-            show: (row) => row.status?.toUpperCase() === 'DRAFT',
+      show: (row) => ['DRAFT', 'CANCELLED'].includes(row.status?.toUpperCase()),
       class: 'bg-gray-600 text-light-100',
       click(row) {
         router.push(`${route.path}/${row.id}?action=Copy&`+tsId)
+      }
+    },
+    {
+      icon: 'times',
+      title: "Cancel Cuti",
+      class: 'bg-red-600 text-light-100',
+      show: (row) => row.status?.toUpperCase() === 'APPROVED' && is_superadmin.value && canCancelDate(row.date_from),
+      async click(row) {
+        const result = await swal.fire({
+          icon: 'warning',
+          title: 'Batalkan Cuti?',
+          text: `Pengajuan cuti ${row.nomor || ''} (${row['m_kary.nama_lengkap'] || ''}) akan dibatalkan.`,
+          input: 'textarea',
+          inputLabel: 'Alasan Pembatalan',
+          inputPlaceholder: 'Tuliskan alasan pembatalan cuti...',
+          inputAttributes: {
+            maxlength: 190
+          },
+          showCancelButton: true,
+          confirmButtonText: 'Ya, Batalkan',
+          cancelButtonText: 'Batal',
+          confirmButtonColor: '#DC2626',
+          inputValidator: (value) => {
+            if (!value || !value.trim()) {
+              return 'Alasan pembatalan wajib diisi!'
+            }
+          }
+        })
+
+        if (result.isConfirmed) {
+          try {
+            const dataURL = `${store.server.url_backend}/operation/t_cuti/cancel`
+            isRequesting.value = true
+            const res = await fetch(dataURL, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'Application/json',
+                Authorization: `${store.user.token_type} ${store.user.token}`
+              },
+              body: JSON.stringify({
+                id: row.id,
+                note: result.value.trim()
+              })
+            })
+            const responseJson = await res.json().catch(() => ({}))
+            if (!res.ok) {
+              throw new Error(responseJson.message || 'Gagal membatalkan cuti')
+            }
+            await swal.fire({
+              icon: 'success',
+              text: responseJson.message || 'Cuti berhasil dibatalkan'
+            })
+            apiTable.value.reload()
+          } catch (err) {
+            isBadForm.value = true
+            swal.fire({
+              icon: 'error',
+              text: err?.message || err
+            })
+          } finally {
+            isRequesting.value = false
+          }
+        }
       }
     },
     {
@@ -592,7 +693,7 @@ const landing = reactive({
         color = 'blue'
       else if(value == 'REVISED')
         color = 'yellow'
-      else if(value == 'REJECTED')
+      else if(value == 'REJECTED' || value == 'CANCELLED')
         color = 'red'
     return `<span class="text-${color}-500 rounded-md text-xs font-medium px-4 py-1 inline-block capitalize">${value}</span>`
   }}
