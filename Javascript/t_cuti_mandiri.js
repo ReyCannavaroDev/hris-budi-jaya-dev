@@ -1,5 +1,5 @@
 import { useRouter, useRoute, RouterLink } from 'vue-router'
-import { ref, readonly, reactive, inject, onMounted, onBeforeMount, watchEffect, onActivated ,  } from 'vue'
+import { ref, readonly, reactive, inject, onMounted, onBeforeMount, watch, watchEffect, onActivated ,  } from 'vue'
 
 
 const router = useRouter()
@@ -27,9 +27,52 @@ const endpointApi = '/t_cuti'
 onBeforeMount(() => {
   document.title = is_approval ? 'Approval Cuti' : 'Transaksi Cuti'
   is_superadmin.value = store.user.data?.is_superadmin ?? false
-  values.m_kary_id = store.user.data?.m_kary_id
   console.log(store.user.data?.is_superadmin)
 })
+
+const infoCuti = reactive({
+  cuti_satu_hari: null,
+  sisa_cuti_satu_hari: null,
+  loaded: false,
+})
+let lastInfoCutiKaryId = null
+
+async function loadInfoCuti(karyId) {
+  if (!karyId) {
+    lastInfoCutiKaryId = null
+    infoCuti.cuti_satu_hari = null
+    infoCuti.sisa_cuti_satu_hari = null
+    infoCuti.loaded = false
+    return
+  }
+  if (karyId === lastInfoCutiKaryId && infoCuti.loaded) return
+  lastInfoCutiKaryId = karyId
+  try {
+    const dataURL = `${store.server.url_backend}/operation/m_kary/${karyId}`
+    const params = { join: true, transform: false, detail: true }
+    const fixedParams = new URLSearchParams(params)
+    const res = await fetch(dataURL + '?' + fixedParams, {
+      headers: {
+        'Content-Type': 'Application/json',
+        Authorization: `${store.user.token_type} ${store.user.token}`
+      },
+    })
+    if (!res.ok) throw new Error('Failed when trying to read info cuti')
+    const resultJson = await res.json()
+    const rawInfo = resultJson?.data?.info_cuti
+    if (rawInfo) {
+      infoCuti.cuti_satu_hari = String(rawInfo.cuti_satu_hari ?? 0)
+      infoCuti.sisa_cuti_satu_hari = String(rawInfo.sisa_cuti_satu_hari ?? 0)
+      infoCuti.loaded = true
+    } else {
+      infoCuti.cuti_satu_hari = null
+      infoCuti.sisa_cuti_satu_hari = null
+      infoCuti.loaded = false
+    }
+  } catch (err) {
+    console.error('Failed to load info cuti:', err)
+  }
+}
 
 
 
@@ -158,6 +201,10 @@ onMounted(() => {
     values.m_kary_id = store.user.data.m_kary_id
   }
 })
+
+watch(() => values.m_kary_id, (id) => {
+  if (id) loadInfoCuti(id)
+}, { immediate: true })
 
 
 
@@ -375,6 +422,10 @@ function onProcess(typePar) {
 
 //  @else----------------------- LANDING
 // LANDING LAMA 
+watch(() => store.user.data?.m_kary_id, (id) => {
+  if (id) loadInfoCuti(id)
+}, { immediate: true })
+
 const landing = reactive({
   actions: [
     {

@@ -2,12 +2,19 @@
 <div class="bg-white p-6 rounded-xl h-[570px]">
   <TableApi ref='apiTable' :api="landing.api" :columns="landing.columns" :actions="landing.actions">
     <template #header>
-      <RouterLink
-        :to="$route.path+'/create?'+(Date.parse(new Date()))"
-        class="bg-green-500 text-white hover:bg-green-600  font-semibold rounded-[4px] py-1 px-[10px]">
-        Tambah
-        <icon fa="plus" />
-      </RouterLink>
+      <div class="flex flex-wrap items-center gap-2">
+        <div v-if="infoCuti.loaded" class="flex items-center gap-2 bg-gray-100 border border-gray-300 rounded-[4px] py-1 px-[10px] text-sm text-gray-700">
+          <span>Jatah Cuti: <strong class="font-semibold text-gray-900" v-text="infoCuti.cuti_satu_hari"></strong></span>
+          <span class="text-gray-400">|</span>
+          <span>Sisa Cuti: <strong class="font-semibold text-gray-900" v-text="infoCuti.sisa_cuti_satu_hari"></strong></span>
+        </div>
+        <RouterLink
+          :to="$route.path+'/create?'+(Date.parse(new Date()))"
+          class="bg-green-500 text-white hover:bg-green-600  font-semibold rounded-[4px] py-1 px-[10px]">
+          Tambah
+          <icon fa="plus" />
+        </RouterLink>
+      </div>
     </template>
   </TableApi>
 </div>
@@ -127,6 +134,16 @@
                 cellClass: ['border-r', '!border-gray-200', 'justify-center']
               },                                         
             ]" />
+        </div>
+        <div>
+          <label class="font-semibold">Jatah Cuti</label>
+          <FieldX :bind="{ readonly: true }" class="w-full py-2 !mt-0"
+            :value="infoCuti.cuti_satu_hari" label="" placeholder="-" :check="false" />
+        </div>
+        <div>
+          <label class="font-semibold">Sisa Cuti</label>
+          <FieldX :bind="{ readonly: true }" class="w-full py-2 !mt-0"
+            :value="infoCuti.sisa_cuti_satu_hari" label="" placeholder="-" :check="false" />
         </div>
         <div>
           <label class="font-semibold">Alasan<span class="text-red-500 space-x-0 pl-0">*</span></label>
