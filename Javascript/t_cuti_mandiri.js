@@ -153,6 +153,12 @@ onBeforeMount(async () => {
   }
 })
 
+onMounted(() => {
+  if (!isRead && store.user.data?.m_kary_id) {
+    values.m_kary_id = store.user.data.m_kary_id
+  }
+})
+
 
 
 console.log('babi',onMounted)

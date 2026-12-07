@@ -85,14 +85,13 @@ class t_cuti extends \App\Models\BasicModels\t_cuti
 
     public function createBefore($model, $arrayData, $metaData, $id = null)
     {   
-        if(!isset($arrayData['m_kary_id'])){
-            return $this->helper->customResponse(
-                "Akun ini tidak Tersambung dengan data karyawan manapun !",
-                422
-            );
+        if (empty($arrayData['m_kary_id'])) {
+            return [
+                "errors" => ["Karyawan harus dipilih / Akun ini tidak tersambung dengan data karyawan manapun !"]
+            ];
         }
 
-        if($arrayData['alasan_id'] == ""){
+        if (empty($arrayData['alasan_id'])) {
             return [
                 "errors" => ['Alasan Harus Diisi']
             ];
