@@ -707,14 +707,16 @@ class Helper
         }
 
         $yearRef = (int) $refDate->year;
+        self::applyYearlyCutiAdjustment($infoCuti, $karyId, $yearRef);
+
         $hasPotLiburField = property_exists($infoCuti, 'potongan_libur_nasional');
         $potLibur = $hasPotLiburField ? (int) ($infoCuti->potongan_libur_nasional ?? 0) : 0;
 
         $manualJatah = $karyRecord->cuti_jatah_reguler ?? null;
+        $hasManualJatah = $manualJatah !== null && $manualJatah !== '';
+        $masukDate = null;
 
-        if ($manualJatah !== null && $manualJatah !== '') {
-            $jatahCuti = (int) $manualJatah;
-        } elseif (!empty($karyRecord->tgl_masuk)) {
+        if (!$hasManualJatah && !empty($karyRecord->tgl_masuk)) {
             $tglStr = trim((string) $karyRecord->tgl_masuk);
             try {
                 if (preg_match('/^\d{2}\/\d{2}\/\d{4}$/', $tglStr)) {
@@ -723,9 +725,13 @@ class Helper
                     $masukDate = Carbon::parse($tglStr)->startOfDay();
                 }
             } catch (\Exception $e) {
-                return $infoCuti;
+                $masukDate = null;
             }
+        }
 
+        if ($hasManualJatah) {
+            $jatahCuti = (int) $manualJatah;
+        } elseif ($masukDate) {
             $yearMasuk = (int) $masukDate->year;
             $yearDiff = $yearRef - $yearMasuk;
             $anniversary1Yr = $masukDate->copy()->addYear();
@@ -752,6 +758,9 @@ class Helper
             } else {
                 $jatahCuti = 12;
             }
+        } elseif (property_exists($infoCuti, '_adj_cuti_satu_hari')
+            && isset($infoCuti->cuti_satu_hari, $infoCuti->cuti_satu_hari_terpakai)) {
+            $jatahCuti = (int) $infoCuti->cuti_satu_hari;
         } else {
             return $infoCuti;
         }
@@ -766,6 +775,40 @@ class Helper
         }
 
         return $infoCuti;
+    }
+
+    private static function applyYearlyCutiAdjustment($infoCuti, $karyId, $year)
+    {
+        $hasSatuHari = property_exists($infoCuti, '_adj_cuti_satu_hari');
+        $hasSetengahHari = property_exists($infoCuti, '_adj_cuti_setengah_hari');
+
+        if (!$hasSatuHari && !$hasSetengahHari) {
+            return;
+        }
+
+        $adjustments = DB::table('t_cuti_adjustment as t')
+            ->join('m_general as g', 'g.id', '=', 't.tipe_cuti_id')
+            ->where('t.m_kary_id', $karyId)
+            ->whereYear('t.date', $year)
+            ->whereIn('g.key', ['01', '02'])
+            ->get(['g.key', 't.value']);
+
+        $totals = ['01' => 0, '02' => 0];
+        foreach ($adjustments as $adjustment) {
+            $totals[$adjustment->key] += $adjustment->value;
+        }
+
+        if ($hasSatuHari) {
+            $infoCuti->_adj_cuti_satu_hari = (int) round($totals['01']);
+        }
+
+        if ($hasSetengahHari) {
+            $infoCuti->_adj_cuti_setengah_hari = (int) round($totals['02']);
+            if (isset($infoCuti->cuti_setengah_hari, $infoCuti->cuti_setengah_hari_terpakai)) {
+                $sisa = (int) $infoCuti->cuti_setengah_hari - (int) $infoCuti->cuti_setengah_hari_terpakai + $infoCuti->_adj_cuti_setengah_hari;
+                $infoCuti->sisa_cuti_setengah_hari = max(0, $sisa);
+            }
+        }
     }
 
 }
