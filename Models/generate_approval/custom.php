@@ -109,6 +109,7 @@ class generate_approval extends \App\Models\BasicModels\generate_approval
             {
                 $datas = \DB::select("select public.employee_attendance(?,?)",[Date('Y-m-d'),$data->trx->m_kary_id ??0]);
                 $datas = json_decode($datas[0]->employee_attendance);
+                $datas = $this->helper->applyCustomJatahCuti($datas, $data->trx->m_kary_id ?? 0, Date('Y-m-d'));
                 $mappedTrx->nomor = $data->trx->nomor;
                 $mappedTrx->alasan_id = $data->trx->alasan_id;
                 $mappedTrx->alasan = m_general::where('id', $data->trx->alasan_id)->value('value');

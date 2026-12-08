@@ -782,12 +782,26 @@
         <div class="col-span-8 md:col-span-6">
         </div>
         <div class="col-span-8 md:col-span-6">
-          <div class="grid grid-cols-12 items-center gap-1 ">
+          <div class="grid grid-cols-12 items-start gap-1 ">
             <div class="grid grid-cols-12 col-span-6">
               <label class="col-span-12">Jatah Cuti<label class="text-red-500 space-x-0 pl-0"></label></label>
-              <FieldX :bind="{ readonly: true }" type="number" class="col-span-12 !mt-0 w-full"
-                :value="values.cuti_satu_hari" label="" :errorText="formErrors.cuti_satu_hari?'failed':''"
-                @input="v=>values.cuti_satu_hari=v" :hints="formErrors.cuti_satu_hari" :check="false" />
+              <FieldX v-if="actionText" :bind="{ readonly: false }" type="number" class="col-span-12 !mt-0 w-full"
+                :value="values.cuti_jatah_reguler" label=""
+                :placeholder="isRead ? ('Otomatis (' + (values.cuti_satu_hari ?? 0) + ')') : 'Kosongkan untuk otomatis'"
+                :errorText="formErrors.cuti_jatah_reguler?'failed':''"
+                @input="v=>values.cuti_jatah_reguler=v" :hints="formErrors.cuti_jatah_reguler" :check="false" />
+              <FieldX v-else :bind="{ readonly: true }" type="number" class="col-span-12 !mt-0 w-full"
+                :value="values.cuti_jatah_reguler !== null && values.cuti_jatah_reguler !== undefined && values.cuti_jatah_reguler !== '' ? values.cuti_jatah_reguler : values.cuti_satu_hari"
+                label="" :errorText="formErrors.cuti_satu_hari?'failed':''"
+                :hints="formErrors.cuti_satu_hari" :check="false" />
+              <span class="col-span-12 text-[11px] text-gray-500 mt-0.5">
+                <template v-if="actionText">
+                  Kosongkan untuk otomatis sistem<span v-if="isRead"> ({{ values.cuti_satu_hari ?? 0 }} hari)</span>
+                </template>
+                <template v-else>
+                  {{ (values.cuti_jatah_reguler !== null && values.cuti_jatah_reguler !== undefined && values.cuti_jatah_reguler !== '') ? 'Manual HR' : 'Otomatis sistem' }}
+                </template>
+              </span>
             </div>
             <div class="grid grid-cols-12 col-span-6">
               <label class="col-span-12">Sisa Cuti<label class="text-red-500 space-x-0 pl-0"></label></label>

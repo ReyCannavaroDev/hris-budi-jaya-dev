@@ -329,6 +329,16 @@ class t_kary_salary extends \App\Models\BasicModels\t_kary_salary
         and k.id = COALESCE(?, k.id)
         ",[ $periode, date('Y-m-d'), $kary_id ]);
 
+        foreach ($rekap as $row) {
+            if (!empty($row->absen)) {
+                $absenObj = is_string($row->absen) ? json_decode($row->absen) : $row->absen;
+                if (is_object($absenObj)) {
+                    $absenObj = $this->helper->applyCustomJatahCuti($absenObj, $row->id, $periode);
+                    $row->absen = json_encode($absenObj);
+                }
+            }
+        }
+
         return json_encode($rekap);
     }
 

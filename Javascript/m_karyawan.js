@@ -323,6 +323,9 @@ onBeforeMount(async () => {
         item._id = ++_idPel
         detailPelatihan.value.push(item)
       })
+      if (initialValues.cuti_jatah_reguler !== null && initialValues.cuti_jatah_reguler !== undefined) {
+        initialValues.cuti_jatah_reguler = String(initialValues.cuti_jatah_reguler)
+      }
       if (initialValues.info_cuti) {
         for (let key in initialValues.info_cuti) {
           if (initialValues.info_cuti.hasOwnProperty(key) && initialValues.info_cuti[key] === null) {
@@ -922,6 +925,16 @@ async function onSave() {
       //   values.m_kary_det_kartu[0].bpjs_foto = tempBPJS
       // }
 
+    }
+    if (values.cuti_jatah_reguler === '' || values.cuti_jatah_reguler === undefined || values.cuti_jatah_reguler === null) {
+      values.cuti_jatah_reguler = null
+    } else {
+      const parsedJatah = Number(values.cuti_jatah_reguler)
+      if (!Number.isInteger(parsedJatah) || parsedJatah < 0) {
+        formErrors.value = { ...formErrors.value, cuti_jatah_reguler: ['Jatah Cuti harus berupa bilangan bulat minimal 0'] }
+        throw ('Jatah Cuti harus berupa bilangan bulat minimal 0')
+      }
+      values.cuti_jatah_reguler = parsedJatah
     }
     const dataURL = `${store.server.url_backend}/operation${endpointApi}${isCreating ? '' : ('/' + route.params.id)}`
     isRequesting.value = true

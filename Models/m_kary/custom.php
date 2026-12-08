@@ -19,8 +19,31 @@ class m_kary extends \App\Models\BasicModels\m_kary
     public $createAdditionalData = ["creator_id" => "auth:id"];
     public $updateAdditionalData = ["last_editor_id" => "auth:id"];
 
+    private function normalizeCutiJatahReguler(array $arrayData)
+    {
+        if (array_key_exists('cuti_jatah_reguler', $arrayData)) {
+            $val = $arrayData['cuti_jatah_reguler'];
+            if ($val === '' || $val === null) {
+                $arrayData['cuti_jatah_reguler'] = null;
+            } elseif (!is_numeric($val) || (int)$val < 0) {
+                return [
+                    "errors" => ["cuti_jatah_reguler" => ["Jatah Cuti harus berupa angka minimal 0"]]
+                ];
+            } else {
+                $arrayData['cuti_jatah_reguler'] = (int) $val;
+            }
+        }
+        return ["data" => $arrayData];
+    }
+
     public function createBefore($model, $arrayData, $metaData, $id = null)
     {
+        $normalized = $this->normalizeCutiJatahReguler($arrayData);
+        if (isset($normalized['errors'])) {
+            return ["errors" => $normalized['errors']];
+        }
+        $arrayData = $normalized['data'];
+
         $newArrayData = array_merge($arrayData, [
             "kode" => @$arrayData['kode'] ?? $this->helper->generateNomor("KODE KARYAWAN"),
             "comp_id" => auth()->user()->m_comp_id ?? 0,
@@ -30,6 +53,18 @@ class m_kary extends \App\Models\BasicModels\m_kary
             "model" => $model,
             "data" => $newArrayData,
             // "errors" => ['error1']
+        ];
+    }
+
+    public function updateBefore($model, $arrayData, $metaData, $id = null)
+    {
+        $normalized = $this->normalizeCutiJatahReguler($arrayData);
+        if (isset($normalized['errors'])) {
+            return ["errors" => $normalized['errors']];
+        }
+        return [
+            "model" => $model,
+            "data" => $normalized['data'],
         ];
     }
 
@@ -48,7 +83,8 @@ class m_kary extends \App\Models\BasicModels\m_kary
             try {
                 $data = \DB::select("select public.employee_attendance_fix_cuti(?,?) as employee_attendance",[Date('Y-m-d'),$row['id'] ?? 0]);
                 if (!empty($data) && isset($data[0]->employee_attendance)) {
-                    $object['info_cuti'] = json_decode($data[0]->employee_attendance);
+                    $infoCuti = json_decode($data[0]->employee_attendance);
+                    $object['info_cuti'] = $this->helper->applyCustomJatahCuti($infoCuti, $row['id'] ?? 0, Date('Y-m-d'), (object) $row);
                 } else {
                     $object['info_cuti'] = null;
                 }

@@ -8,7 +8,7 @@
   $data = \DB::select("
     select 
       employee_attendance(?,k.id) absen,
-      k.id, kode, k.tgl_masuk, nama_lengkap, dv.nama div, d.nama dept 
+      k.id, kode, k.tgl_masuk, k.cuti_jatah_reguler, nama_lengkap, dv.nama div, d.nama dept 
     from m_kary k
     join default_users u on u.m_kary_id = k.id
     join m_divisi dv on dv.id = k.m_divisi_id
@@ -44,15 +44,21 @@
   </thead>
   <tbody>
     @foreach($data as $dt)
+        @php
+          $absenObj = @json_decode($dt->absen);
+          if (is_object($absenObj)) {
+            $absenObj = \App\Cores\Helper::applyCustomJatahCuti($absenObj, $dt->id, $periode, $dt);
+          }
+        @endphp
         <tr>
           <td style="border:0.5px solid black; font-size: 9pt; width: 10%;">{{ $dt->kode }}</td>
           <td style="border:0.5px solid black; font-size: 9pt; width: 20%;">{{ $dt->nama_lengkap }}</td>
           <!-- <td style="border:0.5px solid black; font-size: 9pt; width: 14%;">{{ $dt->div }}</td> -->
           <td style="border:0.5px solid black; font-size: 9pt; width: 25%;">{{ $dt->dept }}</td>
           <td style="border:0.5px solid black; font-size: 9pt; text-align: center;">{{ $dt->tgl_masuk }}</td>
-          <td style="border:0.5px solid black; font-size: 9pt; text-align: right; width: 5%;">{{ @json_decode($dt->absen)->masa_kerja ?? 0 }}</td>
-          <td style="border:0.5px solid black; font-size: 9pt; text-align: right; width: 5%;">{{ @json_decode($dt->absen)->cuti_satu_hari ?? 0 }}</td>
-          <td style="border:0.5px solid black; font-size: 9pt; text-align: right; width: 5%;">{{ @json_decode($dt->absen)->sisa_cuti_satu_hari ?? 0 }}</td>
+          <td style="border:0.5px solid black; font-size: 9pt; text-align: right; width: 5%;">{{ @$absenObj->masa_kerja ?? 0 }}</td>
+          <td style="border:0.5px solid black; font-size: 9pt; text-align: right; width: 5%;">{{ @$absenObj->cuti_satu_hari ?? 0 }}</td>
+          <td style="border:0.5px solid black; font-size: 9pt; text-align: right; width: 5%;">{{ @$absenObj->sisa_cuti_satu_hari ?? 0 }}</td>
         </tr>
     @endforeach
   </tbody>

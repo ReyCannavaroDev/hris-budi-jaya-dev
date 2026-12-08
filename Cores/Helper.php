@@ -670,4 +670,102 @@ class Helper
         return $result;
     }
 
+    /**
+     * Sinkronisasi jatah & sisa cuti tahunan dari override manual (cuti_jatah_reguler)
+     * atau aturan otomatis masa kerja (<1 thn = 0, thn ke-1 = prorata, 2-4 = 12, >=5 = 16).
+     */
+    public static function applyCustomJatahCuti($infoCuti, $karyId, $periodeDate = null, $karyRecord = null)
+    {
+        if (!$infoCuti || !is_object($infoCuti) || !$karyId) {
+            return $infoCuti;
+        }
+
+        if (!$karyRecord) {
+            $karyRecord = DB::table('m_kary')
+                ->where('id', $karyId)
+                ->select('id', 'tgl_masuk', 'cuti_jatah_reguler')
+                ->first();
+        }
+
+        if (!$karyRecord) {
+            return $infoCuti;
+        }
+
+        try {
+            if ($periodeDate) {
+                $periodeStr = trim((string) $periodeDate);
+                if (preg_match('/^\d{2}\/\d{2}\/\d{4}$/', $periodeStr)) {
+                    $refDate = Carbon::createFromFormat('d/m/Y', $periodeStr)->startOfDay();
+                } else {
+                    $refDate = Carbon::parse($periodeStr)->startOfDay();
+                }
+            } else {
+                $refDate = Carbon::today();
+            }
+        } catch (\Exception $e) {
+            $refDate = Carbon::today();
+        }
+
+        $yearRef = (int) $refDate->year;
+        $hasPotLiburField = property_exists($infoCuti, 'potongan_libur_nasional');
+        $potLibur = $hasPotLiburField ? (int) ($infoCuti->potongan_libur_nasional ?? 0) : 0;
+
+        $manualJatah = $karyRecord->cuti_jatah_reguler ?? null;
+
+        if ($manualJatah !== null && $manualJatah !== '') {
+            $jatahCuti = (int) $manualJatah;
+        } elseif (!empty($karyRecord->tgl_masuk)) {
+            $tglStr = trim((string) $karyRecord->tgl_masuk);
+            try {
+                if (preg_match('/^\d{2}\/\d{2}\/\d{4}$/', $tglStr)) {
+                    $masukDate = Carbon::createFromFormat('d/m/Y', $tglStr)->startOfDay();
+                } else {
+                    $masukDate = Carbon::parse($tglStr)->startOfDay();
+                }
+            } catch (\Exception $e) {
+                return $infoCuti;
+            }
+
+            $yearMasuk = (int) $masukDate->year;
+            $yearDiff = $yearRef - $yearMasuk;
+            $anniversary1Yr = $masukDate->copy()->addYear();
+
+            if ($yearDiff >= 5) {
+                $jatahCuti = 16;
+            } elseif ($refDate->lt($anniversary1Yr)) {
+                $jatahCuti = 0;
+            } elseif ($yearDiff === 1) {
+                if ((int) $masukDate->month === 1 && (int) $masukDate->day === 1) {
+                    $jatahCuti = 12;
+                } else {
+                    $jatahCuti = max(0, 12 - (int) $masukDate->month);
+                }
+
+                if ($hasPotLiburField) {
+                    $potLibur = (int) DB::table('m_libur_nasional')
+                        ->whereYear('tanggal', $yearRef)
+                        ->whereDate('tanggal', '>=', $anniversary1Yr->format('Y-m-d'))
+                        ->where('is_potong_cuti', true)
+                        ->count();
+                    $infoCuti->potongan_libur_nasional = $potLibur;
+                }
+            } else {
+                $jatahCuti = 12;
+            }
+        } else {
+            return $infoCuti;
+        }
+
+        $infoCuti->cuti_satu_hari = $jatahCuti;
+
+        if (property_exists($infoCuti, 'cuti_satu_hari_terpakai') || property_exists($infoCuti, 'sisa_cuti_satu_hari')) {
+            $terpakai = (int) ($infoCuti->cuti_satu_hari_terpakai ?? 0);
+            $adj = (int) ($infoCuti->_adj_cuti_satu_hari ?? 0);
+            $sisa = $jatahCuti - $terpakai + $adj - $potLibur;
+            $infoCuti->sisa_cuti_satu_hari = max(0, $sisa);
+        }
+
+        return $infoCuti;
+    }
+
 }

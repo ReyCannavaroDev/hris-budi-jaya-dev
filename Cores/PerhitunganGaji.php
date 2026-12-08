@@ -135,6 +135,7 @@ class PerhitunganGaji
         if(count($attendance)){
             $att = $attendance[0]->employee_attendance;
             $att = json_decode($att);
+            $att = Helper::applyCustomJatahCuti($att, @$kary->id ?? 0, $firstDayOfMonth, $kary);
 
             $jml_hari_sebulan = $att->work_days_in_month;
             $tidak_masuk_kerja = $att->work_not_present;
@@ -417,6 +418,7 @@ class PerhitunganGaji
         if(count($attendance)){
             $att = $attendance[0]->employee_attendance_harian;
             $att = json_decode($att);
+            $att = Helper::applyCustomJatahCuti($att, @$kary->id ?? 0, $date_to, $kary);
             //dd($att);
             $jml_hari_sebulan = $att->work_days_in_month;
             $jml_hari_terpilih = $att->work_day_in_week;

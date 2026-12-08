@@ -68,6 +68,7 @@ class default_users extends \App\Models\BasicModels\default_users
                     $data = \DB::select("select public.employee_attendance_fix_cuti(?,?) as employee_attendance", [Date('Y-m-d'), $row['m_kary_id']]);
                     if (!empty($data) && isset($data[0]->employee_attendance)) {
                         $infoCuti = json_decode($data[0]->employee_attendance);
+                        $infoCuti = $this->helper->applyCustomJatahCuti($infoCuti, $row['m_kary_id'], Date('Y-m-d'));
                         $object['m_kary.sisa_cuti_satu_hari'] = $infoCuti->sisa_cuti_satu_hari ?? 0;
                         $object['m_kary.sisa_cuti_setengah_hari'] = $infoCuti->sisa_cuti_setengah_hari ?? 0;
                         $object['m_kary.cuti_satu_hari'] = $infoCuti->cuti_satu_hari ?? 0;
