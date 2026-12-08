@@ -7,7 +7,7 @@
   $periode = $req->periode.'-'.date('d');
   $data = \DB::select("
     select 
-      employee_attendance(?,k.id) absen,
+      employee_attendance_fix_cuti(?,k.id) absen,
       k.id, kode, k.tgl_masuk, k.cuti_jatah_reguler, nama_lengkap, dv.nama div, d.nama dept 
     from m_kary k
     join default_users u on u.m_kary_id = k.id

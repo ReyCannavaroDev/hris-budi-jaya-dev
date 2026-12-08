@@ -107,7 +107,7 @@ class generate_approval extends \App\Models\BasicModels\generate_approval
             }
             elseif($data->approval->trx_table === 't_cuti')
             {
-                $datas = \DB::select("select public.employee_attendance(?,?)",[Date('Y-m-d'),$data->trx->m_kary_id ??0]);
+                $datas = \DB::select("select public.employee_attendance_fix_cuti(?,?) as employee_attendance",[Date('Y-m-d'),$data->trx->m_kary_id ??0]);
                 $datas = json_decode($datas[0]->employee_attendance);
                 $datas = $this->helper->applyCustomJatahCuti($datas, $data->trx->m_kary_id ?? 0, Date('Y-m-d'));
                 $mappedTrx->nomor = $data->trx->nomor;

@@ -75,7 +75,7 @@
   <tbody>
     @foreach($raw as $i => $d)
     @php
-        $attendance = \DB::select("select public.employee_attendance(?,?,?)",[date('Y-m-d'), $d->id,null ]);
+        $attendance = \DB::select("select public.employee_attendance_fix_cuti(?,?,?) as employee_attendance",[date('Y-m-d'), $d->id,null ]);
         $attendance = json_decode($attendance[0]->employee_attendance);
         $attendance = \App\Cores\Helper::applyCustomJatahCuti($attendance, $d->id, date('Y-m-d'));
         $backgroundColor = $i % 2 === 1 ? '#f8f8f8' : ''; // Logika untuk menentukan warna latar belakang
