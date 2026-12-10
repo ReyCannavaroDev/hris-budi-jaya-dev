@@ -19,6 +19,9 @@ use \stdClass;
 
 class Helper
 {
+    private static $weeklyHolidayDaysCache = null;
+    private static $nationalHolidaysCache = [];
+
     function __construct()
     {
         $this->timestamp = \Carbon\Carbon::now();
@@ -710,7 +713,7 @@ class Helper
         self::applyYearlyCutiAdjustment($infoCuti, $karyId, $yearRef);
 
         $hasPotLiburField = property_exists($infoCuti, 'potongan_libur_nasional');
-        $potLibur = $hasPotLiburField ? (int) ($infoCuti->potongan_libur_nasional ?? 0) : 0;
+        $potLibur = $hasPotLiburField ? self::countPotonganLiburNasional($yearRef) : 0;
 
         $manualJatah = $karyRecord->cuti_jatah_reguler ?? null;
         $hasManualJatah = $manualJatah !== null && $manualJatah !== '';
@@ -748,12 +751,7 @@ class Helper
                 }
 
                 if ($hasPotLiburField) {
-                    $potLibur = (int) DB::table('m_libur_nasional')
-                        ->whereYear('tanggal', $yearRef)
-                        ->whereDate('tanggal', '>=', $anniversary1Yr->format('Y-m-d'))
-                        ->where('is_potong_cuti', true)
-                        ->count();
-                    $infoCuti->potongan_libur_nasional = $potLibur;
+                    $potLibur = self::countPotonganLiburNasional($yearRef, $anniversary1Yr->format('Y-m-d'));
                 }
             } else {
                 $jatahCuti = 12;
@@ -765,16 +763,176 @@ class Helper
             return $infoCuti;
         }
 
+        if ($hasPotLiburField) {
+            $infoCuti->potongan_libur_nasional = $potLibur;
+        }
+
         $infoCuti->cuti_satu_hari = $jatahCuti;
 
         if (property_exists($infoCuti, 'cuti_satu_hari_terpakai') || property_exists($infoCuti, 'sisa_cuti_satu_hari')) {
-            $terpakai = (int) ($infoCuti->cuti_satu_hari_terpakai ?? 0);
+            $oldSatuTerpakai = (int) ($infoCuti->cuti_satu_hari_terpakai ?? 0);
+            $terpakai = self::calculateYearlyCutiTerpakai((int) $karyId, $yearRef);
+            if (property_exists($infoCuti, 'cuti_satu_hari_terpakai')) {
+                $infoCuti->cuti_satu_hari_terpakai = $terpakai;
+            }
+            if (property_exists($infoCuti, 'cuti_terpakai')) {
+                $infoCuti->cuti_terpakai = max(0, (int) ($infoCuti->cuti_terpakai ?? 0) - $oldSatuTerpakai + $terpakai);
+            }
             $adj = (int) ($infoCuti->_adj_cuti_satu_hari ?? 0);
             $sisa = $jatahCuti - $terpakai + $adj - $potLibur;
             $infoCuti->sisa_cuti_satu_hari = max(0, $sisa);
         }
 
         return $infoCuti;
+    }
+
+    /**
+     * Ambil daftar dayOfWeek libur mingguan dari m_general group HARI LIBUR.
+     *
+     * @return int[]
+     */
+    public static function getWeeklyHolidayDaysOfWeek(): array
+    {
+        if (self::$weeklyHolidayDaysCache !== null) {
+            return self::$weeklyHolidayDaysCache;
+        }
+
+        $dayMap = [
+            'minggu' => Carbon::SUNDAY,
+            'sunday' => Carbon::SUNDAY,
+            'senin' => Carbon::MONDAY,
+            'monday' => Carbon::MONDAY,
+            'selasa' => Carbon::TUESDAY,
+            'tuesday' => Carbon::TUESDAY,
+            'rabu' => Carbon::WEDNESDAY,
+            'wednesday' => Carbon::WEDNESDAY,
+            'kamis' => Carbon::THURSDAY,
+            'thursday' => Carbon::THURSDAY,
+            'jumat' => Carbon::FRIDAY,
+            "jum'at" => Carbon::FRIDAY,
+            'friday' => Carbon::FRIDAY,
+            'sabtu' => Carbon::SATURDAY,
+            'saturday' => Carbon::SATURDAY,
+        ];
+
+        $values = DB::table('m_general')
+            ->where('group', 'HARI LIBUR')
+            ->where(function ($q) {
+                $q->where('is_active', true)->orWhereNull('is_active');
+            })
+            ->pluck('value');
+
+        $days = [];
+        foreach ($values as $value) {
+            $key = strtolower(trim((string) $value));
+            if (isset($dayMap[$key])) {
+                $days[$dayMap[$key]] = $dayMap[$key];
+            }
+        }
+
+        self::$weeklyHolidayDaysCache = !empty($days) ? array_values($days) : [Carbon::SUNDAY];
+        return self::$weeklyHolidayDaysCache;
+    }
+
+    /**
+     * Ambil map tanggal libur nasional aktif untuk tahun tertentu ('Y-m-d' => is_potong_cuti).
+     */
+    private static function getNationalHolidaysByYear(int $year): array
+    {
+        if (!array_key_exists($year, self::$nationalHolidaysCache)) {
+            $rows = DB::table('m_libur_nasional')
+                ->whereYear('tanggal', $year)
+                ->where('is_active', true)
+                ->get(['tanggal', 'is_potong_cuti']);
+
+            $map = [];
+            foreach ($rows as $row) {
+                $ymd = Carbon::parse($row->tanggal)->format('Y-m-d');
+                $isPotong = (bool) ($row->is_potong_cuti ?? false);
+                $map[$ymd] = ($map[$ymd] ?? false) || $isPotong;
+            }
+            self::$nationalHolidaysCache[$year] = $map;
+        }
+
+        return self::$nationalHolidaysCache[$year];
+    }
+
+    /**
+     * Hitung jumlah hari libur nasional/cuti bersama aktif yang memotong cuti pada tahun berjalan.
+     */
+    private static function countPotonganLiburNasional(int $year, ?string $minDateYmd = null): int
+    {
+        $holidays = self::getNationalHolidaysByYear($year);
+        $count = 0;
+
+        foreach ($holidays as $ymd => $isPotong) {
+            if ($isPotong && ($minDateYmd === null || $ymd >= $minDateYmd)) {
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * Hitung pemakaian cuti satu hari APPROVED pada tahun tertentu, mengecualikan
+     * hari libur mingguan, tanggal merah, cuti bersama, serta memotong rentang lintas tahun.
+     */
+    private static function calculateYearlyCutiTerpakai(int $karyId, int $year): int
+    {
+        $yearStart = Carbon::createFromDate($year, 1, 1)->startOfDay();
+        $yearEnd = Carbon::createFromDate($year, 12, 31)->startOfDay();
+
+        $leaves = DB::table('t_cuti as c')
+            ->join('m_general as g', 'g.id', '=', 'c.tipe_cuti_id')
+            ->where('c.m_kary_id', $karyId)
+            ->whereRaw("UPPER(c.status) = 'APPROVED'")
+            ->where('g.key', '01')
+            ->whereDate('c.date_from', '<=', $yearEnd->format('Y-m-d'))
+            ->whereDate('c.date_to', '>=', $yearStart->format('Y-m-d'))
+            ->get(['c.date_from', 'c.date_to']);
+
+        if ($leaves->isEmpty()) {
+            return 0;
+        }
+
+        $weeklyHolidays = self::getWeeklyHolidayDaysOfWeek();
+        $nationalHolidays = self::getNationalHolidaysByYear($year);
+        $countedDates = [];
+
+        foreach ($leaves as $leave) {
+            if (empty($leave->date_from) || empty($leave->date_to)) {
+                continue;
+            }
+
+            try {
+                $effectiveStart = Carbon::parse($leave->date_from)->startOfDay();
+                $effectiveEnd = Carbon::parse($leave->date_to)->startOfDay();
+            } catch (\Exception $e) {
+                continue;
+            }
+
+            if ($effectiveStart->lt($yearStart)) {
+                $effectiveStart = $yearStart->copy();
+            }
+            if ($effectiveEnd->gt($yearEnd)) {
+                $effectiveEnd = $yearEnd->copy();
+            }
+            if ($effectiveStart->gt($effectiveEnd)) {
+                continue;
+            }
+
+            $cursor = $effectiveStart->copy();
+            while ($cursor->lte($effectiveEnd)) {
+                $ymd = $cursor->format('Y-m-d');
+                if (!in_array($cursor->dayOfWeek, $weeklyHolidays, true) && !isset($nationalHolidays[$ymd])) {
+                    $countedDates[$ymd] = true;
+                }
+                $cursor->addDay();
+            }
+        }
+
+        return count($countedDates);
     }
 
     private static function applyYearlyCutiAdjustment($infoCuti, $karyId, $year)

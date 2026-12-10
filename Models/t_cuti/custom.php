@@ -30,47 +30,51 @@ class t_cuti extends \App\Models\BasicModels\t_cuti
 
     
 
-    private function hitungHari($from , $to) {
-        $dateFrom = Carbon::parse($from);
-        $dateTo = Carbon::parse($to);
+    private function hitungHari($from, $to)
+    {
+        $dateFrom = $from instanceof Carbon ? $from->copy()->startOfDay() : Carbon::parse($from)->startOfDay();
+        $dateTo = $to instanceof Carbon ? $to->copy()->startOfDay() : Carbon::parse($to)->startOfDay();
+
+        if ($dateFrom->gt($dateTo)) {
+            return 0;
+        }
 
         $period = CarbonPeriod::create($dateFrom, $dateTo);
-        $tanggalMerah = \DB::table('m_libur_nasional')->pluck('tanggal')->toArray();
+        $weeklyHolidays = \App\Cores\Helper::getWeeklyHolidayDaysOfWeek();
+        $tanggalMerah = \DB::table('m_libur_nasional')
+            ->where('is_active', true)
+            ->whereBetween('tanggal', [$dateFrom->format('Y-m-d'), $dateTo->format('Y-m-d')])
+            ->pluck('tanggal')
+            ->map(function ($t) {
+                return Carbon::parse($t)->format('Y-m-d');
+            })
+            ->flip()
+            ->all();
+
         $businessDays = 0;
 
         foreach ($period as $date) {
-            if ($date->dayOfWeek != Carbon::SUNDAY && !in_array($date->format('Y-m-d'), $tanggalMerah)) {
+            if (!in_array($date->dayOfWeek, $weeklyHolidays, true) && !isset($tanggalMerah[$date->format('Y-m-d')])) {
                 $businessDays++;
             }
         }
+
         return $businessDays;
     }
 
-    public function custom_hitungHari($req) {
+    public function custom_hitungHari($req)
+    {
         $from = $req->date_from;
         $to = $req->date_to;
-        if(app()->request->header("Source") == "mobile"){
+        if (app()->request->header("Source") == "mobile") {
             $dateFrom = Carbon::parse($from);
             $dateTo = Carbon::parse($to);
-        }else{
-             $dateFrom = Carbon::createFromFormat('d/m/Y', $from);
+        } else {
+            $dateFrom = Carbon::createFromFormat('d/m/Y', $from);
             $dateTo = Carbon::createFromFormat('d/m/Y', $to);
         }
 
-        // Membuat rentang tanggal antara date_from dan date_to
-        $period = CarbonPeriod::create($dateFrom, $dateTo);
-
-        // Menghitung jumlah hari kerja
-        $tanggalMerah = \DB::table('m_libur_nasional')->pluck('tanggal')->toArray();
-        $businessDays = 0;
-
-        foreach ($period as $date) {
-            if ($date->dayOfWeek != Carbon::SUNDAY && !in_array($date->format('Y-m-d'), $tanggalMerah)) {
-                $businessDays++;
-            }
-        }
-        
-        return $businessDays;
+        return $this->hitungHari($dateFrom, $dateTo);
     }
 
     private function hitungMenit($from, $to) {
