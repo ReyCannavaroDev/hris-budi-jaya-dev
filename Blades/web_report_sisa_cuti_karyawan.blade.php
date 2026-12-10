@@ -3,11 +3,17 @@
   $tipe = $req->tipe_report;
 
   $rekap = [];
-  $periode_asli = $req->periode;
-  $periode = $req->periode.'-'.date('d');
+  $periode_asli = $req->periode ?: date('Y-m');
+  $periodeBase = $periode_asli.'-01';
+  $daysInMonth = (int) date('t', strtotime($periodeBase));
+  $day = min((int) date('d'), $daysInMonth);
+  $periode = substr($periodeBase, 0, 8) . str_pad((string) $day, 2, '0', STR_PAD_LEFT);
+  $yearRef = (int) substr($periode_asli, 0, 4);
+  \App\Cores\Helper::preloadCutiDataForYear($yearRef);
+
   $data = \DB::select("
     select 
-      employee_attendance_fix_cuti(?,k.id) absen,
+      coalesce(DATE_PART('year', AGE(NOW(), k.tgl_masuk)) * 12 + DATE_PART('month', AGE(NOW(), k.tgl_masuk)), 0) as masa_kerja,
       k.id, kode, k.tgl_masuk, k.cuti_jatah_reguler, nama_lengkap, dv.nama div, d.nama dept 
     from m_kary k
     join default_users u on u.m_kary_id = k.id
@@ -19,7 +25,7 @@
         and k.m_dept_id = COALESCE(?, k.m_dept_id)
         and k.id = COALESCE(?, k.id)
         ",[
-          $periode, $req->m_divisi_id, $req->m_dept_id, $req->kary_id
+          $req->m_divisi_id, $req->m_dept_id, $req->kary_id
         ]);
   
 @endphp
@@ -45,10 +51,7 @@
   <tbody>
     @foreach($data as $dt)
         @php
-          $absenObj = @json_decode($dt->absen);
-          if (is_object($absenObj)) {
-            $absenObj = \App\Cores\Helper::applyCustomJatahCuti($absenObj, $dt->id, $periode, $dt);
-          }
+          $absenObj = \App\Cores\Helper::buildReportInfoCuti((int) $dt->id, $periode, $dt);
         @endphp
         <tr>
           <td style="border:0.5px solid black; font-size: 9pt; width: 10%;">{{ $dt->kode }}</td>
@@ -56,7 +59,7 @@
           <!-- <td style="border:0.5px solid black; font-size: 9pt; width: 14%;">{{ $dt->div }}</td> -->
           <td style="border:0.5px solid black; font-size: 9pt; width: 25%;">{{ $dt->dept }}</td>
           <td style="border:0.5px solid black; font-size: 9pt; text-align: center;">{{ $dt->tgl_masuk }}</td>
-          <td style="border:0.5px solid black; font-size: 9pt; text-align: right; width: 5%;">{{ @$absenObj->masa_kerja ?? 0 }}</td>
+          <td style="border:0.5px solid black; font-size: 9pt; text-align: right; width: 5%;">{{ (int) ($dt->masa_kerja ?? 0) }}</td>
           <td style="border:0.5px solid black; font-size: 9pt; text-align: right; width: 5%;">{{ @$absenObj->cuti_satu_hari ?? 0 }}</td>
           <td style="border:0.5px solid black; font-size: 9pt; text-align: right; width: 5%;">{{ @$absenObj->sisa_cuti_satu_hari ?? 0 }}</td>
         </tr>

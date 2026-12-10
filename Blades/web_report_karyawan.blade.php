@@ -14,7 +14,7 @@
   $raw = \DB::select("
   select 
   k.id, k.kode nik, k.nik no_ktp,k.nama_lengkap, a.nama_lengkap atasan, d.nama dir, dv.nama divisi,TO_CHAR(k.tgl_lahir, 'DD Mon YYYY') as tgl_lahir,
-  dp.nama dept, p.desc_kerja posisi, k.tgl_masuk, k.tgl_berhenti, mg_kelamin.value as jk, k.alamat_domisili,TO_CHAR(k.tgl_berhenti, 'DD Mon YYYY') as tgl_berhenti,
+  dp.nama dept, p.desc_kerja posisi, k.tgl_masuk, k.cuti_jatah_reguler, k.tgl_berhenti, mg_kelamin.value as jk, k.alamat_domisili,TO_CHAR(k.tgl_berhenti, 'DD Mon YYYY') as tgl_berhenti,
   mkdp.no_rek, mkdk.bpjs_no_ketenagakerjaan, mkdk.bpjs_no_kesehatan, mkdk2.nama as nama_ibu, k.is_active, mg_kawin.value as status_kawin
   from m_kary k 
   left join m_kary a on a.id = k.atasan_id 
@@ -73,11 +73,13 @@
     </tr>
   </thead>
   <tbody>
+    @php
+        $todayYmd = date('Y-m-d');
+        \App\Cores\Helper::preloadCutiDataForYear((int) date('Y'));
+    @endphp
     @foreach($raw as $i => $d)
     @php
-        $attendance = \DB::select("select public.employee_attendance_fix_cuti(?,?,?) as employee_attendance",[date('Y-m-d'), $d->id,null ]);
-        $attendance = json_decode($attendance[0]->employee_attendance);
-        $attendance = \App\Cores\Helper::applyCustomJatahCuti($attendance, $d->id, date('Y-m-d'));
+        $attendance = \App\Cores\Helper::buildReportInfoCuti((int) $d->id, $todayYmd, $d);
         $backgroundColor = $i % 2 === 1 ? '#f8f8f8' : ''; // Logika untuk menentukan warna latar belakang
     @endphp
     <tr style="background-color: {{$backgroundColor}}">

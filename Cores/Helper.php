@@ -21,6 +21,9 @@ class Helper
 {
     private static $weeklyHolidayDaysCache = null;
     private static $nationalHolidaysCache = [];
+    private static $yearlyAdjustmentCache = [];
+    private static $yearlyCutiCache = [];
+    private static $preloadedYears = [];
 
     function __construct()
     {
@@ -875,6 +878,71 @@ class Helper
     }
 
     /**
+     * Preload seluruh data cuti, adjustment, dan hari libur untuk 1 tahun ke cache
+     * agar pemanggilan batch laporan tidak menimbulkan query N+1.
+     */
+    public static function preloadCutiDataForYear(int $year): void
+    {
+        if (isset(self::$preloadedYears[$year])) {
+            return;
+        }
+
+        self::getWeeklyHolidayDaysOfWeek();
+        self::getNationalHolidaysByYear($year);
+
+        $adjRows = DB::table('t_cuti_adjustment as t')
+            ->join('m_general as g', 'g.id', '=', 't.tipe_cuti_id')
+            ->whereYear('t.date', $year)
+            ->whereIn('g.key', ['01', '02'])
+            ->get(['t.m_kary_id', 'g.key', 't.value']);
+
+        $adjMap = [];
+        foreach ($adjRows as $row) {
+            $kid = (int) $row->m_kary_id;
+            if (!isset($adjMap[$kid])) {
+                $adjMap[$kid] = ['01' => 0, '02' => 0];
+            }
+            $adjMap[$kid][$row->key] += $row->value;
+        }
+        self::$yearlyAdjustmentCache[$year] = $adjMap;
+
+        $yearStart = sprintf('%04d-01-01', $year);
+        $yearEnd = sprintf('%04d-12-31', $year);
+
+        $cutiRows = DB::table('t_cuti as c')
+            ->join('m_general as g', 'g.id', '=', 'c.tipe_cuti_id')
+            ->whereRaw("UPPER(c.status) = 'APPROVED'")
+            ->where('g.key', '01')
+            ->whereDate('c.date_from', '<=', $yearEnd)
+            ->whereDate('c.date_to', '>=', $yearStart)
+            ->get(['c.m_kary_id', 'c.date_from', 'c.date_to']);
+
+        $cutiMap = [];
+        foreach ($cutiRows as $row) {
+            $kid = (int) $row->m_kary_id;
+            $cutiMap[$kid][] = $row;
+        }
+        self::$yearlyCutiCache[$year] = $cutiMap;
+        self::$preloadedYears[$year] = true;
+    }
+
+    /**
+     * Susun objek ringkas info cuti untuk laporan batch tanpa menjalankan function absensi penuh.
+     */
+    public static function buildReportInfoCuti(int $karyId, $periodeDate = null, $karyRecord = null): object
+    {
+        $infoCuti = (object) [
+            'cuti_satu_hari' => 0,
+            'cuti_satu_hari_terpakai' => 0,
+            '_adj_cuti_satu_hari' => 0,
+            'potongan_libur_nasional' => 0,
+            'sisa_cuti_satu_hari' => 0,
+        ];
+
+        return self::applyCustomJatahCuti($infoCuti, $karyId, $periodeDate, $karyRecord);
+    }
+
+    /**
      * Hitung pemakaian cuti satu hari APPROVED pada tahun tertentu, mengecualikan
      * hari libur mingguan, tanggal merah, cuti bersama, serta memotong rentang lintas tahun.
      */
@@ -883,14 +951,18 @@ class Helper
         $yearStart = Carbon::createFromDate($year, 1, 1)->startOfDay();
         $yearEnd = Carbon::createFromDate($year, 12, 31)->startOfDay();
 
-        $leaves = DB::table('t_cuti as c')
-            ->join('m_general as g', 'g.id', '=', 'c.tipe_cuti_id')
-            ->where('c.m_kary_id', $karyId)
-            ->whereRaw("UPPER(c.status) = 'APPROVED'")
-            ->where('g.key', '01')
-            ->whereDate('c.date_from', '<=', $yearEnd->format('Y-m-d'))
-            ->whereDate('c.date_to', '>=', $yearStart->format('Y-m-d'))
-            ->get(['c.date_from', 'c.date_to']);
+        if (isset(self::$preloadedYears[$year])) {
+            $leaves = collect(self::$yearlyCutiCache[$year][$karyId] ?? []);
+        } else {
+            $leaves = DB::table('t_cuti as c')
+                ->join('m_general as g', 'g.id', '=', 'c.tipe_cuti_id')
+                ->where('c.m_kary_id', $karyId)
+                ->whereRaw("UPPER(c.status) = 'APPROVED'")
+                ->where('g.key', '01')
+                ->whereDate('c.date_from', '<=', $yearEnd->format('Y-m-d'))
+                ->whereDate('c.date_to', '>=', $yearStart->format('Y-m-d'))
+                ->get(['c.date_from', 'c.date_to']);
+        }
 
         if ($leaves->isEmpty()) {
             return 0;
@@ -944,16 +1016,20 @@ class Helper
             return;
         }
 
-        $adjustments = DB::table('t_cuti_adjustment as t')
-            ->join('m_general as g', 'g.id', '=', 't.tipe_cuti_id')
-            ->where('t.m_kary_id', $karyId)
-            ->whereYear('t.date', $year)
-            ->whereIn('g.key', ['01', '02'])
-            ->get(['g.key', 't.value']);
+        if (isset(self::$preloadedYears[$year])) {
+            $totals = self::$yearlyAdjustmentCache[$year][(int) $karyId] ?? ['01' => 0, '02' => 0];
+        } else {
+            $adjustments = DB::table('t_cuti_adjustment as t')
+                ->join('m_general as g', 'g.id', '=', 't.tipe_cuti_id')
+                ->where('t.m_kary_id', $karyId)
+                ->whereYear('t.date', $year)
+                ->whereIn('g.key', ['01', '02'])
+                ->get(['g.key', 't.value']);
 
-        $totals = ['01' => 0, '02' => 0];
-        foreach ($adjustments as $adjustment) {
-            $totals[$adjustment->key] += $adjustment->value;
+            $totals = ['01' => 0, '02' => 0];
+            foreach ($adjustments as $adjustment) {
+                $totals[$adjustment->key] += $adjustment->value;
+            }
         }
 
         if ($hasSatuHari) {
