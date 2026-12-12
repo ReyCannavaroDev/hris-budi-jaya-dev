@@ -679,6 +679,7 @@ class Helper
     /**
      * Sinkronisasi jatah & sisa cuti tahunan dari override manual (cuti_jatah_reguler)
      * atau aturan otomatis masa kerja (<1 thn = 0, thn ke-1 = prorata, 2-4 = 12, >=5 = 16).
+     * Sisa cuti tahunan (sisa_cuti_satu_hari) diizinkan bernilai negatif jika melebihi jatah.
      */
     public static function applyCustomJatahCuti($infoCuti, $karyId, $periodeDate = null, $karyRecord = null)
     {
@@ -715,14 +716,11 @@ class Helper
         $yearRef = (int) $refDate->year;
         self::applyYearlyCutiAdjustment($infoCuti, $karyId, $yearRef);
 
-        $hasPotLiburField = property_exists($infoCuti, 'potongan_libur_nasional');
-        $potLibur = $hasPotLiburField ? self::countPotonganLiburNasional($yearRef) : 0;
-
         $manualJatah = $karyRecord->cuti_jatah_reguler ?? null;
         $hasManualJatah = $manualJatah !== null && $manualJatah !== '';
         $masukDate = null;
 
-        if (!$hasManualJatah && !empty($karyRecord->tgl_masuk)) {
+        if (!empty($karyRecord->tgl_masuk)) {
             $tglStr = trim((string) $karyRecord->tgl_masuk);
             try {
                 if (preg_match('/^\d{2}\/\d{2}\/\d{4}$/', $tglStr)) {
@@ -734,6 +732,11 @@ class Helper
                 $masukDate = null;
             }
         }
+
+        $hasPotLiburField = property_exists($infoCuti, 'potongan_libur_nasional');
+        // Batasi potongan cuti bersama sejak tgl_masuk agar karyawan baru tidak terpotong libur sebelum masuk kerja.
+        $potLiburMinDate = $masukDate ? $masukDate->format('Y-m-d') : null;
+        $potLibur = $hasPotLiburField ? self::countPotonganLiburNasional($yearRef, $potLiburMinDate) : 0;
 
         if ($hasManualJatah) {
             $jatahCuti = (int) $manualJatah;
@@ -783,7 +786,7 @@ class Helper
             }
             $adj = (int) ($infoCuti->_adj_cuti_satu_hari ?? 0);
             $sisa = $jatahCuti - $terpakai + $adj - $potLibur;
-            $infoCuti->sisa_cuti_satu_hari = max(0, $sisa);
+            $infoCuti->sisa_cuti_satu_hari = $sisa;
         }
 
         return $infoCuti;
